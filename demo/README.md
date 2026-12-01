@@ -1,9 +1,9 @@
 # CufflessAI educational demo
 
-The Streamlit app has four guided views:
+The Streamlit app has five guided views:
 
 - **Overview** introduces the project and the PPG-to-pressure question.
-- **Try the model** runs the standalone ResNet and Short CNN (seed 2026) on the same bundled five-second PPG waveform.
+- **Try the model** runs the standalone ResNet (seed 2026) on a bundled five-second PPG waveform.
 - **Phone camera (experimental)** captures fingertip color samples with browser `getUserMedia()`, screens the signal quality, and sends acceptable captures through the ResNet.
 - **Understand the data** explains the UCI dataset and shows an interactive waveform example.
 - **See the evaluation** visualizes the existing validation metrics and report figures for the saved models.
