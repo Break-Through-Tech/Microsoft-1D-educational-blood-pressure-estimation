@@ -641,6 +641,8 @@ def render_camera_section():
 
     if quality["status"] != "good":
         return
+
+    st.space()
     if st.button("Run experimental camera prediction", type="primary", width="stretch"):
         try:
             with st.spinner("Running the saved ResNet on the camera-derived waveform…"):
