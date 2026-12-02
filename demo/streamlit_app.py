@@ -501,6 +501,8 @@ def render_camera_section():
     with cols[2]: metric_card("Detected beats", str(quality["detected_beats"]), "Pulse-band peaks")
     pulse = "—" if not np.isfinite(quality["pulse_bpm"]) else f"{quality['pulse_bpm']:.0f} BPM"
     with cols[3]: metric_card("Estimated pulse", pulse, "Quality-screening estimate")
+
+    st.space()
     if st.button("Run experimental camera prediction", type="primary", width="stretch"):
         try:
             with st.spinner("Running the saved ResNet on the camera-derived waveform…"):
@@ -519,150 +521,6 @@ def render_camera_section():
         except (OSError, ValueError, RuntimeError) as error:
             st.error("Camera prediction failed. Capture another signal and try again.")
             log_failure("camera_resnet", error)
-
-
-def assess_camera_quality(times, values, window):
-    """Return simple quality indicators before allowing camera inference."""
-    times = np.asarray(times, dtype=float)
-    values = np.asarray(values, dtype=float)
-    centered = detrend(window)
-    sos = butter(3, [0.5, 4.0], btype="bandpass", fs=125, output="sos")
-    pulse = sosfiltfilt(sos, centered)
-    peaks, _ = find_peaks(pulse, distance=20, prominence=max(np.std(pulse) * 0.25, 1e-6))
-    intervals = np.diff(peaks) / 125
-    frame_rate = (len(times) - 1) / max((times[-1] - times[0]) / 1000, 1e-6)
-    pulse_bpm = 60 / np.median(intervals) if len(intervals) else np.nan
-    regularity = np.std(intervals) / np.mean(intervals) if len(intervals) > 1 and np.mean(intervals) else np.inf
-    dynamic_range = float(np.percentile(values, 98) - np.percentile(values, 2))
-    reasons = []
-    warnings = []
-    if len(values) < 80:
-        reasons.append("too few camera samples")
-    if frame_rate < 12 or frame_rate > 90:
-        warnings.append(f"measured frame rate is {frame_rate:.1f} Hz")
-    if dynamic_range < max(np.std(values) * 2, 1e-5):
-        reasons.append("finger color changed too little")
-    if len(peaks) < 3:
-        reasons.append("fewer than three pulse peaks were detected")
-    if not np.isfinite(pulse_bpm) or pulse_bpm < 40 or pulse_bpm > 180:
-        reasons.append("no plausible pulse rate was detected")
-    if regularity > 0.35:
-        warnings.append("pulse intervals are irregular")
-    return {
-        "status": "good" if not reasons else "poor",
-        "reasons": reasons,
-        "warnings": warnings,
-        "frames": len(values),
-        "frame_rate": frame_rate,
-        "detected_beats": len(peaks),
-        "pulse_bpm": pulse_bpm,
-    }
-
-
-def prepare_camera_ppg(payload):
-    times = np.asarray(payload.get("times", []), dtype=float)
-    values = np.asarray(payload.get("values", []), dtype=float)
-    if len(times) < 80 or len(values) != len(times):
-        raise ValueError("The camera did not capture enough usable samples. Try again and keep your finger still.")
-    order = np.argsort(times)
-    times, values = times[order], values[order]
-    relative_seconds = (times - times[0]) / 1000
-    target = np.linspace(relative_seconds[0], relative_seconds[-1], 625)
-    window = np.interp(target, relative_seconds, values)
-    quality = assess_camera_quality(times, values, window)
-    return window.astype(np.float32), quality
-
-
-def render_camera_section():
-    st.space()
-    st.markdown('<div class="section-kicker">Experimental input</div>', unsafe_allow_html=True)
-    st.markdown('<div class="section-title">Use a webcam or phone camera as a fingertip PPG sensor</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="section-copy">On a laptop, this uses the built-in or external webcam. On a phone, use the rear camera '
-        'and flash. The browser samples fingertip color changes, then the app screens the signal before model inference.</div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        '<div class="disclaimer"><strong>Experimental only.</strong> Camera-derived PPG was not the acquisition setup '
-        'used to train this model. Do not use this output for diagnosis, treatment, or medication decisions.</div>',
-        unsafe_allow_html=True,
-    )
-    st.write("")
-    laptop, phone = st.columns(2)
-    with laptop:
-        st.markdown(
-            '<div class="model-card"><h4>Laptop webcam</h4><p>Allow webcam access, place one fingertip close over '
-            'the webcam, use bright steady room light, and keep still for 10 seconds. Laptop webcams usually do not have a flash.</p></div>',
-            unsafe_allow_html=True,
-        )
-    with phone:
-        st.markdown(
-            '<div class="model-card"><h4>Phone camera</h4><p>Use the rear camera and flash. Cover both the lens and '
-            'flash completely with one fingertip, keep still, and use gentle pressure.</p></div>',
-            unsafe_allow_html=True,
-        )
-    st.caption("If the preview is blank, choose Allow in the browser permission prompt and reload the page.")
-
-    from demo.camera_component import camera_ppg
-    payload = camera_ppg(duration_seconds=10, height=500, key="phone_camera_ppg")
-    if payload and payload.get("status") == "complete":
-        st.session_state["camera_payload"] = payload
-    payload = st.session_state.get("camera_payload")
-    if not payload:
-        st.info("Start capture, cover the camera and flash with one fingertip, and keep still for 10 seconds.")
-        return
-
-    st.info("Capture received. Checking signal quality before allowing model processing…")
-    try:
-        window, quality = prepare_camera_ppg(payload)
-    except ValueError as error:
-        st.error(f"Capture received, but it was not usable: {error}")
-        st.info("The browser recording finished, but the app did not receive enough usable samples. Start a new capture and keep your finger still for the full 10 seconds.")
-        return
-
-    st.markdown('<div class="section-kicker">Captured signal</div>', unsafe_allow_html=True)
-    st.line_chart(pd.DataFrame({"Sample": np.arange(625), "Camera PPG": window}), x="Sample", y="Camera PPG", height=280)
-    if quality["status"] == "good":
-        st.success("Signal accepted. It passed the basic quality checks and is ready for the model.")
-    else:
-        st.error("Signal rejected. The recording finished, but it did not pass the basic PPG quality checks, so it will not be processed.")
-        for reason in quality["reasons"]:
-            st.write(f"• {reason.capitalize()}")
-        st.info("Try covering the camera and flash completely, keeping your finger still, and using gentle pressure.")
-    if quality["warnings"]:
-        st.warning(" · ".join(quality["warnings"]))
-
-    cols = st.columns(4)
-    with cols[0]: metric_card("Frames captured", f"{quality['frames']:,}", "Browser camera samples")
-    with cols[1]: metric_card("Measured frame rate", f"{quality['frame_rate']:.1f} Hz", "Before resampling")
-    with cols[2]: metric_card("Detected beats", str(quality["detected_beats"]), "Pulse-band peaks")
-    pulse_label = "—" if not np.isfinite(quality["pulse_bpm"]) else f"{quality['pulse_bpm']:.0f} BPM"
-    with cols[3]: metric_card("Estimated pulse", pulse_label, "Quality-screening estimate")
-
-    if quality["status"] != "good":
-        return
-
-    st.space()
-    if st.button("Run experimental camera prediction", type="primary", width="stretch"):
-        try:
-            with st.spinner("Running the saved ResNet on the camera-derived waveform…"):
-                predictor, lock = predictor_resource()
-                started = perf_counter()
-                with lock:
-                    result = predictor.predict_ppg(window[None, :], ["camera_capture"]).iloc[0]
-                elapsed = perf_counter() - started
-            if result["rejection_reason"]:
-                st.warning(f"The model rejected this signal: {result['rejection_reason']}")
-            else:
-                left, right = st.columns(2)
-                with left: metric_card("Estimated systolic", f"{result['predicted_sbp']:.1f} mmHg", "Experimental ResNet output")
-                with right: metric_card("Estimated diastolic", f"{result['predicted_dbp']:.1f} mmHg", "Experimental ResNet output")
-                st.success(f"Prediction completed in {elapsed:.2f} seconds, excluding first-load time.")
-                st.caption("This result has no cuff reference and has not been validated for phone-camera input.")
-        except (OSError, ValueError, RuntimeError) as error:
-            st.error("Camera prediction failed. Capture another signal and try again.")
-            import logging
-            logging.getLogger(__name__).exception("Camera prediction failed: %s", error)
 
 
 def main():
