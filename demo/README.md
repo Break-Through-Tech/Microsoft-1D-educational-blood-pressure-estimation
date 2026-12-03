@@ -1,19 +1,22 @@
-# CufflessAI live prediction MVP
+# CufflessAI educational demo
 
-Select a bundled five-second PPG waveform and click **Predict blood pressure**.
-The app runs two standalone models (seed 2026) on CPU, on the same selected
-waveform: the ResNet (L1) and the Short CNN (`cnn_c`), using the project's shared
-preprocessing and prediction code. The recommended ensemble is not run live.
-Outputs are calculated live; the bundle has no saved predictions. It contains
-two checkpoints and twelve training examples, about 347 KB total. Reference
-pressures are displayed once, only for comparison.
+The Streamlit app has five guided views:
 
-The checkpoints and PPG examples are copied unchanged from the `modeling-v1`
-release's `selected-v1` bundle. The demo config retains only `resnet_l1` and
-`cnn_c`, seed 2026; reference columns are extracted from the release's example
-table. The local manifest records checksums, and the shared loader verifies the
-config and each checkpoint before loading. If the Short CNN cannot be loaded,
-the ResNet result is still shown.
+- **Overview** introduces the project and the PPG-to-pressure question.
+- **Try the model** runs the standalone ResNet (seed 2026) on a bundled five-second PPG waveform.
+- **Phone camera (experimental)** captures fingertip color samples with browser `getUserMedia()`, screens the signal quality, and sends acceptable captures through the ResNet.
+- **Understand the data** explains the UCI dataset and shows an interactive waveform example.
+- **See the evaluation** visualizes the existing validation metrics and report figures for the saved models.
+
+Inference outputs are calculated live; the bundle has no saved predictions. It contains two checkpoints and twelve
+training examples, about 347 KB total. Reference pressures are displayed only for comparison. The evaluation view
+reads the existing `reports/final/` CSV and PNG artifacts and does not retrain or load the full dataset.
+
+The checkpoint and PPG examples are copied unchanged from the `modeling-v1`
+release's `selected-v1` bundle. The demo config retains `resnet_l1` and `cnn_c`,
+seed 2026; reference columns are extracted from the release's example table. The
+local manifest records checksums, and the shared loader verifies the config and
+each checkpoint before loading.
 
 ## Run locally
 
@@ -43,13 +46,23 @@ Verify the UI and bundled inference:
    `demo/streamlit_app.py`.
 4. In **Advanced settings**, choose **Python 3.13**, then deploy.
 5. Select an example and click **Predict blood pressure**. Confirm that two
-   pressure estimates appear for each model; switch examples and predict again.
+   pressure estimates appear; switch examples and predict again.
 
 Community Cloud finds `demo/requirements.txt` beside the entrypoint before the
 root requirements file. Do not select the training requirements. Model assets
 are tracked with the demo, so startup needs no release download or credentials.
 Repository administrator access may be required by Streamlit. If the fellowship
 organization cannot grant it, an authorized fork is another deployment option.
+
+## Experimental phone-camera mode
+
+Select **Phone camera (experimental)**. On a laptop, allow the built-in or external webcam. On a phone, use the rear
+camera and flash, cover both the lens and flash with one fingertip, and keep still for 10 seconds. The browser samples
+fingertip color with `getUserMedia()`, then the app resamples the signal to 125 Hz and checks for pulse structure.
+
+Captures with too few samples, too little variation, too few detected beats, or no plausible pulse rate are rejected.
+This is an acquisition experiment, not a validated blood-pressure device; camera-derived results should not be used
+for medical decisions. Camera access requires browser permission and HTTPS or localhost.
 
 ## Hosting constraints and incremental rollout
 
@@ -66,10 +79,10 @@ took 0.37 seconds. Windows memory accounting differs from Linux container
 accounting, so these numbers are evidence for trying deployment, not a promise
 that the lowest cloud allocation is sufficient.
 
-The ResNet started alone; the short CNN (about 57 KB) has now been added. After
-redeploying, check the app logs and memory behavior again before adding
-LightGBM/the full ensemble. Keep one cached copy of each model per process,
-serialize inference, and bound requests to one bundled waveform. Do not load full datasets or train on the host.
+Start with this single model. After a cloud smoke test, check the app logs and
+memory behavior before adding the short CNN, then LightGBM/the full ensemble.
+Keep one cached model per process, serialize inference, and bound requests to
+one bundled waveform. Do not load full datasets or train on the host.
 
 The bundled examples are training data and do not demonstrate generalization.
 This is an educational prototype, not a clinical tool. The held-out test set
